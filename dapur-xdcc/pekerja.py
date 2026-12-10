@@ -12,7 +12,8 @@ Kredensial HANYA dari env (diatur lewat Railway, bukan di berkas):
 
 Langkah per episode (dengan pencatatan waktu tiap langkah):
   1. Unduh 1080p via xdcc-dl (bot Gattsu, Rizon #nibl).
-  2. Olah 720p + 480p via ffmpeg (stream copy audio/sub, x264 veryfast).
+  2. Olah 720p + 480p via ffmpeg (stream copy audio/sub, x264
+     ultrafast, BERJALAN PARALEL supaya semua inti CPU terpakai).
   3. Unggah 1080p, 720p, 480p lewat unggah-paralel.py (12 koneksi).
   4. Hapus berkas lokal sesudah unggah sukses.
 
@@ -65,28 +66,45 @@ def unduh(pack, tujuan):
     return True, lama
 
 
-def olah(masukan, keluaran, skala):
-    """Olah satu kualitas. Kembalikan (ok, detik)."""
-    butuh = os.path.getsize(masukan) // 2  # perkiraan kasar output
-    if ruang_kosong() < butuh + 100 * 1024 * 1024:
-        log(f"OLAH {skala} DILEWATI: disk tersisa "
-            f"{ruang_kosong() / 1024 / 1024:.0f} MB")
-        return False, 0.0
-    cmd = ["ffmpeg", "-y", "-v", "error", "-i", masukan,
-           "-map", "0:v:0", "-map", "0:a", "-map", "0:s", "-map", "0:t",
-           "-vf", f"scale={skala}", "-c:v", "libx264",
-           "-preset", "veryfast", "-crf", "23",
-           "-c:a", "copy", "-c:s", "copy", "-c:t", "copy", keluaran]
+def perintah_olah(masukan, keluaran, skala):
+    """Bangun perintah ffmpeg satu kualitas (preset ultrafast)."""
+    return ["ffmpeg", "-y", "-v", "error", "-i", masukan,
+            "-map", "0:v:0", "-map", "0:a", "-map", "0:s", "-map", "0:t",
+            "-vf", f"scale={skala}", "-c:v", "libx264",
+            "-preset", "ultrafast", "-crf", "23",
+            "-c:a", "copy", "-c:s", "copy", "-c:t", "copy", keluaran]
+
+
+def olah_paralel(masukan, daftar):
+    """Olah beberapa kualitas SEKALIGUS (paralel, pakai semua inti CPU).
+
+    daftar: list (keluaran, skala). Kembalikan dict skala -> (ok, detik).
+    """
     mulai = time.time()
-    kode = jalan(cmd)
-    lama = time.time() - mulai
-    if kode != 0 or not os.path.isfile(keluaran) \
-            or os.path.getsize(keluaran) == 0:
-        log(f"OLAH {skala} GAGAL kode={kode} ({lama:.0f} dtk)")
-        return False, lama
-    mb = os.path.getsize(keluaran) / (1024 * 1024)
-    log(f"OLAH {skala} SELESAI {mb:.0f} MB dalam {lama:.0f} dtk")
-    return True, lama
+    proses_jalan = {}
+    for keluaran, skala in daftar:
+        butuh = os.path.getsize(masukan) // 2
+        if ruang_kosong() < butuh + 100 * 1024 * 1024:
+            log(f"OLAH {skala} DILEWATI: disk tersisa "
+                f"{ruang_kosong() / 1024 / 1024:.0f} MB")
+            continue
+        cmd = perintah_olah(masukan, keluaran, skala)
+        log("$ " + " ".join(cmd))
+        proses_jalan[skala] = subprocess.Popen(cmd)
+    hasil = {}
+    for skala, proc in proses_jalan.items():
+        kode = proc.wait()
+        lama = time.time() - mulai
+        keluaran = [k for k, s in daftar if s == skala][0]
+        if kode != 0 or not os.path.isfile(keluaran) \
+                or os.path.getsize(keluaran) == 0:
+            log(f"OLAH {skala} GAGAL kode={kode} ({lama:.0f} dtk)")
+            hasil[skala] = (False, lama)
+        else:
+            mb = os.path.getsize(keluaran) / (1024 * 1024)
+            log(f"OLAH {skala} SELESAI {mb:.0f} MB dalam {lama:.0f} dtk")
+            hasil[skala] = (True, lama)
+    return hasil
 
 
 def unggah(berkas, judul, episode, kualitas):
@@ -119,8 +137,10 @@ def proses(item):
     ok, _ = unduh(pack, f1080)
     if not ok:
         return False
-    ok720, _ = olah(f1080, f720, "1280:720")
-    ok480, _ = olah(f1080, f480, "854:480")
+    hasil_olah = olah_paralel(f1080, [(f720, "1280:720"),
+                                      (f480, "854:480")])
+    ok720 = hasil_olah.get("1280:720", (False, 0.0))[0]
+    ok480 = hasil_olah.get("854:480", (False, 0.0))[0]
 
     # Unggah 1080p dulu, lalu yang berhasil diolah.
     hasil = []
@@ -147,7 +167,8 @@ def proses(item):
 
 def main():
     log(f"pekerja mulai, disk kosong: "
-        f"{ruang_kosong() / 1024 / 1024:.0f} MB")
+        f"{ruang_kosong() / 1024 / 1024:.0f} MB, "
+        f"CPU: {os.cpu_count()} inti")
     try:
         antrean = json.loads(os.environ.get("ANTRIAN", "") or "[]")
     except json.JSONDecodeError:
