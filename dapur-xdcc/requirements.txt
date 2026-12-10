@@ -1,0 +1,7 @@
+# Kebutuhan pekerja dapur Railway.
+# Versi dicatat dari yang teruji di VM 2026-12-10.
+telethon==1.46.0
+xdcc-dl==5.2.1
+# JEBAKAN: xdcc-dl butuh pkg_resources, yang HILANG di setuptools 81+.
+# Pin setuptools 80.9.0 supaya xdcc-dl bisa jalan.
+setuptools==80.9.0
