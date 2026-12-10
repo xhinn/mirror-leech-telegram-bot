@@ -53,17 +53,22 @@ def unduh(pack, tujuan):
     cmd = ["xdcc-dl", f"/msg Gattsu xdcc send #{pack}",
            "-o", tujuan, "-v", "--timeout", "900",
            "-s", "irc.rizon.net", "--fallback-channel", "#nibl"]
-    mulai = time.time()
-    kode = jalan(cmd)
-    lama = time.time() - mulai
-    if kode != 0 or not os.path.isfile(tujuan) \
-            or os.path.getsize(tujuan) == 0:
-        log(f"UNDUH GAGAL pack #{pack} kode={kode} ({lama:.0f} dtk)")
-        return False, lama
-    mb = os.path.getsize(tujuan) / (1024 * 1024)
-    log(f"UNDUH SELESAI {mb:.0f} MB dalam {lama:.0f} dtk "
-        f"({mb / lama:.1f} MB/dtk)")
-    return True, lama
+    for percobaan in range(1, 4):
+        mulai = time.time()
+        kode = jalan(cmd)
+        lama = time.time() - mulai
+        if kode == 0 and os.path.isfile(tujuan) \
+                and os.path.getsize(tujuan) > 0:
+            mb = os.path.getsize(tujuan) / (1024 * 1024)
+            log(f"UNDUH SELESAI {mb:.0f} MB dalam {lama:.0f} dtk "
+                f"({mb / lama:.1f} MB/dtk)")
+            return True, lama
+        log(f"UNDUH GAGAL pack #{pack} kode={kode} ({lama:.0f} dtk), "
+            f"percobaan {percobaan}/3")
+        if percobaan < 3:
+            log("Tunggu 60 dtk sebelum coba lagi.")
+            time.sleep(60)
+    return False, 0.0
 
 
 def perintah_olah(masukan, keluaran, skala):
