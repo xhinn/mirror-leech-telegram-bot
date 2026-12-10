@@ -49,6 +49,25 @@ def jalan(cmd, timeout=None):
     return hasil.returncode
 
 
+def tes_sambungan():
+    """Uji port IRC Rizon mana yang bisa dihubungi dari Railway.
+
+    Dicatat di log supaya jelas apakah 6667 diblokir dan apakah
+    6697 (SSL) atau 9999 tembus.
+    """
+    import socket
+    for host, port in [("irc.rizon.net", 6667),
+                       ("irc.rizon.net", 6697),
+                       ("irc.rizon.net", 9999),
+                       ("google.com", 443)]:
+        try:
+            s = socket.create_connection((host, port), timeout=10)
+            s.close()
+            log(f"TES {host}:{port} TEMBUS")
+        except Exception as e:  # noqa: BLE001 - catat saja jenis galatnya
+            log(f"TES {host}:{port} GAGAL: {type(e).__name__}")
+
+
 def unduh(pack, tujuan):
     cmd = ["xdcc-dl", f"/msg Gattsu xdcc send #{pack}",
            "-o", tujuan, "-v", "--timeout", "900",
@@ -174,6 +193,7 @@ def main():
     log(f"pekerja mulai, disk kosong: "
         f"{ruang_kosong() / 1024 / 1024:.0f} MB, "
         f"CPU: {os.cpu_count()} inti")
+    tes_sambungan()
     try:
         antrean = json.loads(os.environ.get("ANTRIAN", "") or "[]")
     except json.JSONDecodeError:
