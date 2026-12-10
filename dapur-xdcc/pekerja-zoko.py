@@ -351,12 +351,12 @@ def pilih_semua_varian(master_teks, master_url):
 def _unduh_satu(args):
     """Satu segmen (untuk ThreadPool). Kembalikan (idx, ok)."""
     url, referer, tujuan = args
-    for _ in range(3):
+    for _ in range(2):
         try:
-            unduh_berkas(url, referer, tujuan, timeout=90)
+            unduh_berkas(url, referer, tujuan, timeout=20)
             if os.path.getsize(tujuan) > 0:
                 return True
-        except Exception:  # noqa: BLE001 - coba lagi sampai 3x
+        except Exception:  # noqa: BLE001 - coba lagi 1x
             time.sleep(1)
     return False
 
@@ -431,7 +431,14 @@ def unduh_semua_varian(master_url, referer, kerja):
         f"({sum(daftar_nama.values())} video + {len(tugas_audio)} audio)")
     with concurrent.futures.ThreadPoolExecutor(
             max_workers=PEKERJA_SEGMEN) as pool:
-        hasil = list(pool.map(_unduh_satu, tugas))
+        fut_ke_idx = {pool.submit(_unduh_satu, t): i
+                      for i, t in enumerate(tugas)}
+        hasil = [False] * len(tugas)
+        for n, f in enumerate(
+                concurrent.futures.as_completed(fut_ke_idx)):
+            hasil[fut_ke_idx[f]] = f.result()
+            if (n + 1) % 100 == 0 or n + 1 == len(fut_ke_idx):
+                log(f"HLS: unduh {n + 1}/{len(fut_ke_idx)} segmen")
     gagal = [t for t, ok in zip(tugas, hasil) if not ok]
     if gagal:
         # Hitung per varian; 1080p gagal = episode gagal.
