@@ -68,6 +68,11 @@ KONEKSI_UNGGAH = 4  # pengirim per berkas; 1 klien + 4 = 5 koneksi/episode
 # Bila Telegram menolak koneksi, turunkan KONEKSI_UNGGAH jadi 3.
 PEKERJA_SEGMEN = 16  # satu pool untuk segmen 3 varian + audio sekaligus
 KUALITAS_TARGET = [1080, 720, 480]  # tinggi varian yang diunduh
+# Proxy HLS (Worker Cloudflare): CDN ZokoAnime memblokir IP Railway,
+# jadi segmen diunduh lewat Worker ini. Isi env PROXY_HLS dengan
+# alamat Worker, mis. https://proxy-hls.<sub>.workers.dev/seg
+# Bila kosong, segmen diunduh langsung dari CDN.
+PROXY_HLS = os.environ.get("PROXY_HLS", "").rstrip("/")
 
 # Gaya ASS standar (sama seperti sub E1 Sakamoto Days: Trebuchet MS 45).
 GAYA_ASS = ("Default,Trebuchet MS,45,&H00FFFFFF,&H000000FF,&H00020713,"
@@ -351,6 +356,9 @@ def pilih_semua_varian(master_teks, master_url):
 def _unduh_satu(args):
     """Satu segmen (untuk ThreadPool). Kembalikan (idx, ok)."""
     url, referer, tujuan = args
+    if PROXY_HLS:
+        url = (PROXY_HLS + "?u=" + urllib.parse.quote(url, safe="") +
+               "&r=" + urllib.parse.quote(referer, safe=""))
     for _ in range(2):
         try:
             unduh_berkas(url, referer, tujuan, timeout=20)
