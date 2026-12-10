@@ -69,9 +69,12 @@ def tes_sambungan():
 
 
 def unduh(pack, tujuan):
+    # Port 9999: 6667/6697 diblokir di Railway (tes sambungan 17:25 WIB),
+    # 9999 tembus. Butuh tambalan patch-xdcc.py supaya `-s host:9999`
+    # benar-benar memakai port 9999.
     cmd = ["xdcc-dl", f"/msg Gattsu xdcc send #{pack}",
            "-o", tujuan, "-v", "--timeout", "900",
-           "-s", "irc.rizon.net", "--fallback-channel", "#nibl"]
+           "-s", "irc.rizon.net:9999", "--fallback-channel", "#nibl"]
     for percobaan in range(1, 4):
         mulai = time.time()
         kode = jalan(cmd)
