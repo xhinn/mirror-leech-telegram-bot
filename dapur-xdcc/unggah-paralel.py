@@ -110,34 +110,40 @@ async def unggah_paralel(klien, berkas, ukuran, koneksi):
     terkirim = 0
     kunci = asyncio.Lock()
     ambang = [50 * 1024 * 1024]  # cetak tiap 50 MB
+    # Batasi bagian yang dimuat ke memori bersamaan. Tanpa batas ini,
+    # gather menjalankan semua tugas sekaligus dan tiap tugas membaca
+    # bagiannya (512KB) sebelum mengirim — seluruh berkas masuk RAM
+    # dan proses dibunuh OOM di host memori kecil (Railway, 2026-12-11).
+    semafor = asyncio.Semaphore(koneksi * 2)
 
     async def kirim_satu(idx):
         nonlocal terkirim
-        with open(berkas, "rb") as f:
-            f.seek(idx * BAGIAN)
-            data = f.read(BAGIAN)
-        req = functions.upload.SaveBigFilePartRequest(
-            file_id, idx, jumlah, data)
-        terkirim_ok = False
-        for coba in range(3):
-            try:
-                hasil = await pengirim[idx % koneksi].send(req)
-                if hasil:
-                    terkirim_ok = True
-                    break
-            except Exception:
-                if coba == 2:
-                    raise
-                await asyncio.sleep(1)
-        if not terkirim_ok:
-            raise RuntimeError(
-                f"bagian {idx} gagal terkirim sesudah 3 coba")
-        async with kunci:
-            terkirim += len(data)
-            if terkirim >= ambang[0] or terkirim == ukuran:
-                print(f"  {terkirim / 1024 / 1024:.0f} / "
-                      f"{ukuran / 1024 / 1024:.0f} MB", flush=True)
-                ambang[0] += 50 * 1024 * 1024
+        async with semafor:
+            with open(berkas, "rb") as f:
+                f.seek(idx * BAGIAN)
+                data = f.read(BAGIAN)
+            req = functions.upload.SaveBigFilePartRequest(
+                file_id, idx, jumlah, data)
+            terkirim_ok = False
+            for coba in range(3):
+                try:
+                    hasil = await pengirim[idx % koneksi].send(req)
+                    if hasil:
+                        terkirim_ok = True
+                        break
+                except Exception:
+                    if coba == 2:
+                        raise
+                    await asyncio.sleep(1)
+            if not terkirim_ok:
+                raise RuntimeError(
+                    f"bagian {idx} gagal terkirim sesudah 3 coba")
+            async with kunci:
+                terkirim += len(data)
+                if terkirim >= ambang[0] or terkirim == ukuran:
+                    print(f"  {terkirim / 1024 / 1024:.0f} / "
+                          f"{ukuran / 1024 / 1024:.0f} MB", flush=True)
+                    ambang[0] += 50 * 1024 * 1024
 
     try:
         await asyncio.gather(
