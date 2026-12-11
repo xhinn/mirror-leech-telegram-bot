@@ -109,7 +109,7 @@ async def unggah_paralel(klien, berkas, ukuran, koneksi):
                 for _ in range(koneksi)]
     terkirim = 0
     kunci = asyncio.Lock()
-    ambang = [50 * 1024 * 1024]  # cetak tiap 50 MB
+    ambang = [10 * 1024 * 1024]  # cetak tiap 10 MB (pantau kecepatan)
     # Batasi bagian yang dimuat ke memori bersamaan. Tanpa batas ini,
     # gather menjalankan semua tugas sekaligus dan tiap tugas membaca
     # bagiannya (512KB) sebelum mengirim — seluruh berkas masuk RAM
@@ -143,7 +143,7 @@ async def unggah_paralel(klien, berkas, ukuran, koneksi):
                 if terkirim >= ambang[0] or terkirim == ukuran:
                     print(f"  {terkirim / 1024 / 1024:.0f} / "
                           f"{ukuran / 1024 / 1024:.0f} MB", flush=True)
-                    ambang[0] += 50 * 1024 * 1024
+                    ambang[0] += 10 * 1024 * 1024
 
     try:
         await asyncio.gather(
