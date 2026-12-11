@@ -86,6 +86,29 @@ def log(pesan):
     print(f"[{time.strftime('%H:%M:%S')}] {pesan}", flush=True)
 
 
+def log_memori(label):
+    """Catat RAM proses + RAM tersedia (diagnosis mati saat unggah)."""
+    try:
+        rss = ""
+        with open("/proc/self/status", encoding="utf-8") as f:
+            for baris in f:
+                if baris.startswith("VmRSS:"):
+                    rss = baris.split()[1]
+                    break
+        total = tersedia = ""
+        with open("/proc/meminfo", encoding="utf-8") as f:
+            for baris in f:
+                if baris.startswith("MemTotal:"):
+                    total = baris.split()[1]
+                elif baris.startswith("MemAvailable:"):
+                    tersedia = baris.split()[1]
+        log(f"MEMORI {label}: RSS {int(rss) // 1024} MB, "
+            f"tersedia {int(tersedia) // 1024} MB "
+            f"dari total {int(total) // 1024} MB")
+    except Exception as e:  # noqa: BLE001 - diagnosis saja
+        log(f"MEMORI {label}: gagal baca ({e})")
+
+
 def ruang_kosong():
     try:
         return shutil.disk_usage(KERJA).free
@@ -641,6 +664,18 @@ def proses(item):
             return False
         log(f"RAKIT SELESAI dalam {time.time() - mulai:.0f} dtk: "
             f"{', '.join(k for k, ok in hasil_rakit.items() if ok)}")
+        log_memori("sesudah rakit")
+        # Buang cache halaman berkas hasil rakit dari RAM: di host
+        # memori kecil, cache ratusan MB bisa memicu OOM saat unggah.
+        for berkas_out in keluaran.values():
+            try:
+                fd = os.open(berkas_out, os.O_RDONLY)
+                try:
+                    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+                finally:
+                    os.close(fd)
+            except OSError:
+                pass
 
         # 4. Unggah kualitas yang berhasil dirakit (berurutan).
         daftar_unggah = []
@@ -670,6 +705,7 @@ def main():
     log(f"pekerja-zoko mulai, disk kosong: "
         f"{ruang_kosong() / 1024 / 1024:.0f} MB, "
         f"CPU: {os.cpu_count()} inti")
+    log_memori("awal")
     try:
         antrean = json.loads(os.environ.get("ANTRIAN", "") or "[]")
     except json.JSONDecodeError:
