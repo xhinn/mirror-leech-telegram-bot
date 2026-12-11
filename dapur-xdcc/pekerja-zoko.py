@@ -566,6 +566,32 @@ def rakit_semua(kerja, vconcat, aconcat, ass_path, keluaran):
     return hasil
 
 
+def buat_480p_sendiri(f720, f480):
+    """Buat 480p dari 720p bila sumber tidak punya varian 480p.
+
+    Aturan pengguna: tiap episode wajib 3 kualitas. Encode ultrafast
+    (jalur tercepat), audio + sub disalin apa adanya.
+    """
+    mulai = time.time()
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", f720,
+           "-map", "0:v:0", "-map", "0:a:0", "-map", "0:s:0",
+           "-vf", "scale=-2:480",
+           "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
+           "-c:a", "copy", "-c:s", "copy",
+           "-metadata:s:s:0", "language=ind",
+           "-metadata:s:s:0", "title=Indonesian", f480]
+    log("$ " + " ".join(cmd))
+    kode = jalan(cmd)
+    lama = time.time() - mulai
+    if kode != 0 or not os.path.isfile(f480) \
+            or os.path.getsize(f480) == 0:
+        log(f"BUAT 480p SENDIRI GAGAL kode={kode} ({lama:.0f} dtk)")
+        return False
+    mb = os.path.getsize(f480) / (1024 * 1024)
+    log(f"BUAT 480p SENDIRI SELESAI {mb:.0f} MB dalam {lama:.0f} dtk")
+    return True
+
+
 # ---------------------------------------------------------------- Unggah
 
 def unggah(berkas, judul, episode, kualitas):
@@ -664,6 +690,12 @@ def proses(item):
             return False
         log(f"RAKIT SELESAI dalam {time.time() - mulai:.0f} dtk: "
             f"{', '.join(k for k, ok in hasil_rakit.items() if ok)}")
+        # Sumber kadang tanpa 480p: buat sendiri dari 720p supaya
+        # tiap episode tetap 3 kualitas (aturan pengguna).
+        if not hasil_rakit.get("480p") and hasil_rakit.get("720p"):
+            log(f"480p tidak ada di sumber {judul} E{episode}, "
+                "dibuat sendiri dari 720p")
+            hasil_rakit["480p"] = buat_480p_sendiri(f720, f480)
         log_memori("sesudah rakit")
         # Buang cache halaman berkas hasil rakit dari RAM: di host
         # memori kecil, cache ratusan MB bisa memicu OOM saat unggah.
@@ -681,6 +713,8 @@ def proses(item):
         daftar_unggah = []
         for tinggi, kualitas in ((1080, "1080p"), (720, "720p"),
                                  (480, "480p")):
+            if item.get("hanya480") and kualitas != "480p":
+                continue
             if hasil_rakit.get(kualitas):
                 daftar_unggah.append(
                     (keluaran[tinggi], judul, episode, kualitas))
