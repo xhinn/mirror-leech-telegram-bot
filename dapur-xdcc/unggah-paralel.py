@@ -34,6 +34,7 @@ import os
 import sys
 
 from telethon import TelegramClient, functions, helpers, types
+from telethon.errors import FloodWaitError
 from telethon.network import MTProtoSender
 from telethon.sessions import StringSession
 from telethon.tl.alltlobjects import LAYER
@@ -125,19 +126,26 @@ async def unggah_paralel(klien, berkas, ukuran, koneksi):
             req = functions.upload.SaveBigFilePartRequest(
                 file_id, idx, jumlah, data)
             terkirim_ok = False
-            for coba in range(3):
+            for coba in range(8):
                 try:
                     hasil = await pengirim[idx % koneksi].send(req)
                     if hasil:
                         terkirim_ok = True
                         break
-                except Exception:
-                    if coba == 2:
+                except FloodWaitError as e:
+                    # Telegram minta tunggu (terbukti 2026-12-11 saat
+                    # 4 episode unggah berbarengan): tunggu sesuai
+                    # perintahnya, jangan menyerah.
+                    if coba == 7:
                         raise
-                    await asyncio.sleep(1)
+                    await asyncio.sleep(e.seconds + 1)
+                except Exception:
+                    if coba == 7:
+                        raise
+                    await asyncio.sleep(2)
             if not terkirim_ok:
                 raise RuntimeError(
-                    f"bagian {idx} gagal terkirim sesudah 3 coba")
+                    f"bagian {idx} gagal terkirim sesudah 8 coba")
             async with kunci:
                 terkirim += len(data)
                 if terkirim >= ambang[0] or terkirim == ukuran:
